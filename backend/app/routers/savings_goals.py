@@ -1,4 +1,3 @@
-
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 from datetime import date
@@ -35,7 +34,7 @@ def get_savings_goals(
             """
             SELECT id, name, target_amount, saved_amount, created_at
             FROM savings_goals
-            WHERE user_id = ?
+            WHERE user_id = %s
             ORDER BY id DESC
             """,
             (current_user["id"],)
@@ -65,29 +64,21 @@ def create_savings_goal(
     connection = get_connection()
 
     try:
-        cursor = connection.execute(
+        row = connection.execute(
             """
             INSERT INTO savings_goals
-            (user_id, name, target_amount, saved_amount)
-            VALUES (?, ?, ?, 0)
+                (user_id, name, target_amount, saved_amount)
+            VALUES (%s, %s, %s, 0)
+            RETURNING id, name, target_amount, saved_amount, created_at
             """,
             (
                 current_user["id"],
                 name,
                 goal.target_amount
             )
-        )
+        ).fetchone()
 
         connection.commit()
-
-        row = connection.execute(
-            """
-            SELECT id, name, target_amount, saved_amount, created_at
-            FROM savings_goals
-            WHERE id = ? AND user_id = ?
-            """,
-            (cursor.lastrowid, current_user["id"])
-        ).fetchone()
 
         return dict(row)
 
@@ -110,7 +101,7 @@ def contribute_to_goal(
             """
             SELECT id, name, target_amount, saved_amount
             FROM savings_goals
-            WHERE id = ? AND user_id = ?
+            WHERE id = %s AND user_id = %s
             """,
             (goal_id, current_user["id"])
         ).fetchone()
@@ -121,7 +112,10 @@ def contribute_to_goal(
                 detail="Savings goal not found."
             )
 
-        remaining = float(goal["target_amount"]) - float(goal["saved_amount"])
+        remaining = (
+            float(goal["target_amount"])
+            - float(goal["saved_amount"])
+        )
 
         if remaining <= 0:
             raise HTTPException(
@@ -145,8 +139,8 @@ def contribute_to_goal(
         connection.execute(
             """
             UPDATE savings_goals
-            SET saved_amount = ?
-            WHERE id = ? AND user_id = ?
+            SET saved_amount = %s
+            WHERE id = %s AND user_id = %s
             """,
             (
                 new_saved_amount,
@@ -159,8 +153,8 @@ def contribute_to_goal(
         connection.execute(
             """
             INSERT INTO transactions
-            (type, amount, category, description, date, user_id)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (type, amount, category, description, date, user_id)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (
                 "savings",
@@ -202,7 +196,7 @@ def delete_savings_goal(
         cursor = connection.execute(
             """
             DELETE FROM savings_goals
-            WHERE id = ? AND user_id = ?
+            WHERE id = %s AND user_id = %s
             """,
             (goal_id, current_user["id"])
         )

@@ -1,4 +1,3 @@
-
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 from typing import Literal
@@ -40,7 +39,6 @@ def check_duplicate_salary(
     user_id,
     exclude_id=None
 ):
-    # Apply restriction only to regular Salary income
     if transaction.type != "income" or transaction.category != "Salary":
         return
 
@@ -49,17 +47,16 @@ def check_duplicate_salary(
     query = """
         SELECT id
         FROM transactions
-        WHERE user_id = ?
+        WHERE user_id = %s
           AND type = 'income'
           AND category = 'Salary'
-          AND substr(date, 1, 7) = ?
+          AND substr(date, 1, 7) = %s
     """
 
     parameters = [user_id, month]
 
-    # Exclude the current record while editing
     if exclude_id is not None:
-        query += " AND id != ?"
+        query += " AND id != %s"
         parameters.append(exclude_id)
 
     existing_salary = connection.execute(
@@ -92,11 +89,12 @@ def add_transaction(
             current_user["id"]
         )
 
-        cursor = connection.execute(
+        result = connection.execute(
             """
             INSERT INTO transactions
             (type, amount, category, description, date, user_id)
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING id
             """,
             (
                 transaction.type,
@@ -108,11 +106,13 @@ def add_transaction(
             )
         )
 
+        transaction_id = result.fetchone()["id"]
+
         connection.commit()
 
         return {
             "message": "Transaction added successfully",
-            "id": cursor.lastrowid
+            "id": transaction_id
         }
 
     finally:
@@ -128,16 +128,16 @@ def get_transactions(
     connection = get_connection()
 
     try:
-        cursor = connection.execute(
+        result = connection.execute(
             """
             SELECT * FROM transactions
-            WHERE user_id = ?
+            WHERE user_id = %s
             ORDER BY date DESC, id DESC
             """,
             (current_user["id"],)
         )
 
-        return [dict(row) for row in cursor.fetchall()]
+        return result.fetchall()
 
     finally:
         connection.close()
@@ -155,11 +155,10 @@ def update_transaction(
     connection = get_connection()
 
     try:
-        # Confirm that this transaction belongs to the user
         existing = connection.execute(
             """
             SELECT id FROM transactions
-            WHERE id = ? AND user_id = ?
+            WHERE id = %s AND user_id = %s
             """,
             (transaction_id, current_user["id"])
         ).fetchone()
@@ -180,12 +179,12 @@ def update_transaction(
         connection.execute(
             """
             UPDATE transactions
-            SET type = ?,
-                amount = ?,
-                category = ?,
-                description = ?,
-                date = ?
-            WHERE id = ? AND user_id = ?
+            SET type = %s,
+                amount = %s,
+                category = %s,
+                description = %s,
+                date = %s
+            WHERE id = %s AND user_id = %s
             """,
             (
                 transaction.type,
@@ -217,17 +216,17 @@ def delete_transaction(
     connection = get_connection()
 
     try:
-        cursor = connection.execute(
+        result = connection.execute(
             """
             DELETE FROM transactions
-            WHERE id = ? AND user_id = ?
+            WHERE id = %s AND user_id = %s
             """,
             (transaction_id, current_user["id"])
         )
 
         connection.commit()
 
-        if cursor.rowcount == 0:
+        if result.rowcount == 0:
             raise HTTPException(
                 status_code=404,
                 detail="Transaction not found"

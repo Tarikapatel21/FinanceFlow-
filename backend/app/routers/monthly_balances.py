@@ -1,4 +1,3 @@
-
 from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -42,8 +41,8 @@ def get_month_totals(connection, user_id: int, month: str):
         """
         SELECT type, SUM(amount) AS total
         FROM transactions
-        WHERE user_id = ?
-          AND substr(date, 1, 7) = ?
+        WHERE user_id = %s
+          AND substr(date, 1, 7) = %s
         GROUP BY type
         """,
         (user_id, month)
@@ -79,7 +78,7 @@ def get_month_closing(connection, user_id: int, month: str):
         """
         SELECT opening_balance
         FROM monthly_balances
-        WHERE user_id = ? AND month = ?
+        WHERE user_id = %s AND month = %s
         """,
         (user_id, month)
     ).fetchone()
@@ -120,7 +119,7 @@ def get_monthly_balance(
             """
             SELECT opening_balance
             FROM monthly_balances
-            WHERE user_id = ? AND month = ?
+            WHERE user_id = %s AND month = %s
             """,
             (user_id, month)
         ).fetchone()
@@ -137,17 +136,17 @@ def get_monthly_balance(
         totals = get_month_totals(connection, user_id, month)
 
         total_available = (
-        opening_balance
-        + totals["income"]
-        + totals["repayments"]
-    )
+            opening_balance
+            + totals["income"]
+            + totals["repayments"]
+        )
 
         closing_balance = (
-        total_available
-        - totals["expenses"]
-        - totals["money_lent"]
-        - totals["savings"]
-    )
+            total_available
+            - totals["expenses"]
+            - totals["money_lent"]
+            - totals["savings"]
+        )
 
         return {
             "month": month,
@@ -187,10 +186,10 @@ def save_monthly_opening_balance(
             """
             INSERT INTO monthly_balances
                 (user_id, month, opening_balance)
-            VALUES (?, ?, ?)
+            VALUES (%s, %s, %s)
             ON CONFLICT(user_id, month)
             DO UPDATE SET
-                opening_balance = excluded.opening_balance,
+                opening_balance = EXCLUDED.opening_balance,
                 updated_at = CURRENT_TIMESTAMP
             """,
             (

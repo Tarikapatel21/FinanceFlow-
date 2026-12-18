@@ -1,7 +1,7 @@
-
 fastapi
-uvicorn[standard]
+uvicorn
 PyJWT
 pwdlib[argon2]
 httpx
 pytest
+psycopg[binary]

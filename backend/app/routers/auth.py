@@ -1,7 +1,6 @@
-
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
-import sqlite3
+import psycopg
 
 from app.database import get_connection
 from app.security import (
@@ -53,7 +52,7 @@ def register(user: RegisterRequest):
 
     try:
         existing_user = connection.execute(
-            "SELECT id FROM users WHERE email = ?",
+            "SELECT id FROM users WHERE email = %s",
             (email,)
         ).fetchone()
 
@@ -65,21 +64,22 @@ def register(user: RegisterRequest):
 
         hashed_password = hash_password(user.password)
 
-        cursor = connection.execute(
+        new_user = connection.execute(
             """
             INSERT INTO users (name, email, password_hash)
-            VALUES (?, ?, ?)
+            VALUES (%s, %s, %s)
+            RETURNING id
             """,
             (name, email, hashed_password)
-        )
+        ).fetchone()
 
-        user_id = cursor.lastrowid
+        user_id = new_user["id"]
 
         # Assign existing unowned transactions to the first account.
         connection.execute(
             """
             UPDATE transactions
-            SET user_id = ?
+            SET user_id = %s
             WHERE user_id IS NULL
             """,
             (user_id,)
@@ -96,12 +96,17 @@ def register(user: RegisterRequest):
             }
         }
 
-    except sqlite3.IntegrityError:
+    except psycopg.IntegrityError:
         connection.rollback()
+
         raise HTTPException(
             status_code=409,
             detail="An account with this email already exists"
         )
+
+    except Exception:
+        connection.rollback()
+        raise
 
     finally:
         connection.close()
@@ -120,7 +125,7 @@ def login(user: LoginRequest):
             """
             SELECT id, name, email, password_hash
             FROM users
-            WHERE email = ?
+            WHERE email = %s
             """,
             (email,)
         ).fetchone()
